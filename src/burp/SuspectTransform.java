@@ -45,6 +45,8 @@ public class SuspectTransform extends ParamScan {
                 List.of("https://portswigger.net/research/bypassing-character-blocklists-with-unicode-overflows")));
         this.checks.put("unicode space conversion", new CheckDetails(this::detectUnicodeSpaceConvert,
                 List.of("https://portswigger.net/research/cookie-chaos-how-to-bypass-host-and-secure-cookie-prefixes")));
+        this.checks.put("tag stripping", new CheckDetails(this::detectTagStripping,
+                List.of("https://github.com/PortSwigger/xss-cheatsheet-data/issues/131")));
         this.confirmCount = 2;
     }
 
@@ -59,6 +61,32 @@ public class SuspectTransform extends ParamScan {
         // 1. The character is converted to a standard space (" ")
         // 2. The character is completely stripped/trimmed out ("")
         return Probe.of(probe, leftAnchor + " " + rightAnchor, leftAnchor + rightAnchor);
+    }
+
+    private Probe detectTagStripping(String base) {
+        String leftAnchor = Utilities.randomString(6);
+        String midAnchor = Utilities.randomString(6);
+        String rightAnchor = Utilities.randomString(6);
+
+        // No real HTML element starts with 'z', so this can't collide with a tag the
+        // server treats specially - it only matters if something removes it
+        String tag = "z" + Utilities.randomString(4);
+        String open = "<" + tag + ">";
+        String close = "</" + tag + ">";
+
+        // Matched tags either side of the middle anchor. What survives depends on the
+        // stripper, and each outcome joins the anchors differently, so one probe
+        // fingerprints them all:
+        // 1. Both tags stripped, content kept - anchors reassemble, the primitive behind
+        //    keyword-reassembly WAF bypasses (eg onc<x>lick -> onclick)
+        // 2. Element pruned along with its content
+        // 3. Only opening tags stripped (eg a regex missing the closing-tag alternative)
+        // 4. Only closing tags stripped
+        return Probe.of(leftAnchor + open + midAnchor + close + rightAnchor,
+                leftAnchor + midAnchor + rightAnchor,
+                leftAnchor + rightAnchor,
+                leftAnchor + midAnchor + close + rightAnchor,
+                leftAnchor + open + midAnchor + rightAnchor);
     }
 
     private Probe detectUnicodeBitwiseOverflow(String base) {
